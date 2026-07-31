@@ -1,0 +1,6 @@
+*.html
+!template.html
+!sample_demo.html
+report_data.json
+sample_data/sample_report_data.json
+__pycache__/

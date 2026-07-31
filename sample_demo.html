@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>トレード分析レポート</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: var(--page-plane);
+  }
+  .viz-root {
+    color-scheme: light;
+    --page-plane:     #f9f9f7;
+    --surface-1:      #fcfcfb;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --axis:           #c3c2b7;
+    --series-price:   #2a78d6;
+    --series-price-fill: rgba(42,120,214,0.10);
+    --status-good:    #0ca30c;
+    --status-critical:#d03b3b;
+    --border:         rgba(11,11,11,0.10);
+    --chip-bg:        #f0efec;
+    --chip-bg-active: #2a78d6;
+    --chip-fg-active: #ffffff;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 24px 20px 40px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) .viz-root {
+      color-scheme: dark;
+      --page-plane:     #0d0d0d;
+      --surface-1:      #1a1a19;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --axis:           #383835;
+      --series-price:   #3987e5;
+      --series-price-fill: rgba(57,135,229,0.14);
+      --status-good:    #0ca30c;
+      --status-critical:#e66767;
+      --border:         rgba(255,255,255,0.10);
+      --chip-bg:        #262624;
+      --chip-bg-active: #3987e5;
+      --chip-fg-active: #0d0d0d;
+    }
+  }
+  :root[data-theme="dark"] .viz-root {
+    color-scheme: dark;
+    --page-plane:     #0d0d0d;
+    --surface-1:      #1a1a19;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --axis:           #383835;
+    --series-price:   #3987e5;
+    --series-price-fill: rgba(57,135,229,0.14);
+    --status-good:    #0ca30c;
+    --status-critical:#e66767;
+    --border:         rgba(255,255,255,0.10);
+    --chip-bg:        #262624;
+    --chip-bg-active: #3987e5;
+    --chip-fg-active: #0d0d0d;
+  }
+  h1 { font-size: 18px; font-weight: 600; color: var(--text-primary); margin: 0 0 4px; }
+  h2 { font-size: 14px; font-weight: 600; color: var(--text-primary); margin: 0 0 10px; }
+  .subtitle { font-size: 13px; color: var(--text-secondary); margin: 0 0 20px; line-height: 1.6; }
+  .panel {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px 16px 8px;
+    margin-bottom: 20px;
+  }
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .stat-card {
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 16px;
+  }
+  .stat-card .label { font-size: 11px; color: var(--text-muted); margin-bottom: 6px; }
+  .stat-card .value { font-size: 20px; font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .stat-card .value.good { color: var(--status-good); }
+  .stat-card .value.bad { color: var(--status-critical); }
+  svg { display: block; width: 100%; height: auto; overflow: visible; }
+  .grid-line { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--axis); stroke-width: 1; }
+  .axis-label { fill: var(--text-muted); font-size: 11px; }
+  .equity-line { fill: none; stroke: var(--series-price); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .equity-area { fill: var(--series-price-fill); stroke: none; }
+  .zero-line { stroke: var(--axis); stroke-width: 1; stroke-dasharray: 4 3; }
+  .crosshair { stroke: var(--text-muted); stroke-width: 1; stroke-dasharray: 3 3; pointer-events: none; }
+  .chart-wrap { position: relative; }
+  .tooltip {
+    position: absolute; pointer-events: none; z-index: 5;
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 12px; font-size: 12px; color: var(--text-primary); box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    min-width: 140px; display: none;
+  }
+  .heatmap-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+  .heat-cell {
+    border-radius: 10px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+  }
+  .heat-cell .m-label { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+  .heat-cell .m-pnl { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .heat-cell .m-sub { font-size: 10px; color: var(--text-muted); margin-top: 2px; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin: 4px 2px 8px; }
+  .toolbar button {
+    font: inherit; font-size: 13px; color: var(--text-secondary);
+    background: var(--chip-bg); border: none; border-radius: 8px;
+    padding: 6px 12px; cursor: pointer;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--grid); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-muted); font-weight: 500; position: sticky; top: 0; background: var(--surface-1); }
+  .table-scroll { max-height: 420px; overflow-y: auto; display: none; }
+  .pnl-good { color: var(--status-good); font-weight: 600; }
+  .pnl-bad { color: var(--status-critical); font-weight: 600; }
+  .note { font-size: 11px; color: var(--text-muted); margin-top: 14px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <h1>トレード分析レポート</h1>
+  <p class="subtitle">
+    約定履歴CSVから自動集計した成績サマリーです。勝率・プロフィットファクター・最大ドローダウンなどの基本指標に加え、資産曲線（累積損益）と月次損益を可視化しています。
+  </p>
+
+  <div class="stat-grid" id="statGrid"></div>
+
+  <div class="panel">
+    <h2>資産曲線（累積損益）</h2>
+    <div class="chart-wrap">
+      <svg id="equityChart" viewBox="0 0 1000 320" preserveAspectRatio="xMidYMid meet"></svg>
+      <div class="tooltip" id="equityTooltip"></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>月次損益</h2>
+    <div class="heatmap-grid" id="heatmapGrid"></div>
+  </div>
+
+  <div class="panel">
+    <div class="toolbar">
+      <h2 style="margin:0">取引一覧</h2>
+      <button id="toggleTable">テーブルを表示</button>
+    </div>
+    <div class="table-scroll" id="tableScroll">
+      <table id="tradeTable">
+        <thead>
+          <tr><th>日時</th><th>通貨ペア</th><th>売買</th><th>数量</th><th>約定価格</th><th>決済価格</th><th>損益</th><th>pips</th></tr>
+        </thead>
+        <tbody id="tradeTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <p class="note">
+    このレポートはオフラインで開けます（外部通信なし）。プロフィットファクター = 総利益 ÷ |総損失|。最大ドローダウンは累積損益の直近ピークからの最大下落幅です。投資助言ではありません。
+  </p>
+</div>
+<script>
+const DATA = {"trades":[{"id":"S0001","datetime":"2026-01-06 17:00:00","date":"2026-01-06","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":154.72,"exit":155.38,"pnl":-70.0,"pips":-0.7},{"id":"S0002","datetime":"2026-01-08 20:45:00","date":"2026-01-08","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":155.11,"exit":154.54,"pnl":-60.0,"pips":-0.6},{"id":"S0003","datetime":"2026-01-09 13:15:00","date":"2026-01-09","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":154.8,"exit":154.33,"pnl":50.0,"pips":0.5},{"id":"S0004","datetime":"2026-01-12 18:30:00","date":"2026-01-12","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.92,"exit":153.13,"pnl":80.0,"pips":0.8},{"id":"S0005","datetime":"2026-01-15 14:15:00","date":"2026-01-15","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.18,"exit":153.79,"pnl":-60.0,"pips":-0.6},{"id":"S0006","datetime":"2026-01-19 15:30:00","date":"2026-01-19","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":154.28,"exit":153.48,"pnl":-160.0,"pips":-0.8},{"id":"S0007","datetime":"2026-01-20 19:00:00","date":"2026-01-20","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.35,"exit":153.0,"pnl":30.0,"pips":0.3},{"id":"S0008","datetime":"2026-01-22 20:15:00","date":"2026-01-22","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":152.96,"exit":153.8,"pnl":80.0,"pips":0.8},{"id":"S0009","datetime":"2026-01-28 18:30:00","date":"2026-01-28","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":153.7,"exit":154.53,"pnl":160.0,"pips":0.8},{"id":"S0010","datetime":"2026-01-29 11:15:00","date":"2026-01-29","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":154.91,"exit":155.17,"pnl":-90.0,"pips":-0.3},{"id":"S0011","datetime":"2026-02-02 16:00:00","date":"2026-02-02","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":155.03,"exit":155.28,"pnl":-60.0,"pips":-0.2},{"id":"S0012","datetime":"2026-02-05 16:30:00","date":"2026-02-05","pair":"USD/JPY","direction":"買","qty":30000.0,"entry":155.38,"exit":155.98,"pnl":180.0,"pips":0.6},{"id":"S0013","datetime":"2026-02-10 11:45:00","date":"2026-02-10","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":156.25,"exit":156.62,"pnl":80.0,"pips":0.4},{"id":"S0014","datetime":"2026-02-11 19:15:00","date":"2026-02-11","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":156.63,"exit":156.01,"pnl":60.0,"pips":0.6},{"id":"S0015","datetime":"2026-02-12 14:30:00","date":"2026-02-12","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":156.11,"exit":156.34,"pnl":20.0,"pips":0.2},{"id":"S0016","datetime":"2026-02-13 21:15:00","date":"2026-02-13","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":155.93,"exit":156.13,"pnl":20.0,"pips":0.2},{"id":"S0017","datetime":"2026-02-16 12:15:00","date":"2026-02-16","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":155.9,"exit":156.37,"pnl":-50.0,"pips":-0.5},{"id":"S0018","datetime":"2026-02-18 10:30:00","date":"2026-02-18","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":156.77,"exit":156.43,"pnl":90.0,"pips":0.3},{"id":"S0019","datetime":"2026-02-19 10:00:00","date":"2026-02-19","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":155.94,"exit":155.75,"pnl":-20.0,"pips":-0.2},{"id":"S0020","datetime":"2026-02-23 18:45:00","date":"2026-02-23","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":155.92,"exit":156.17,"pnl":40.0,"pips":0.2},{"id":"S0021","datetime":"2026-02-24 15:45:00","date":"2026-02-24","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":155.86,"exit":155.39,"pnl":150.0,"pips":0.5},{"id":"S0022","datetime":"2026-02-25 10:15:00","date":"2026-02-25","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":154.95,"exit":154.2,"pnl":-80.0,"pips":-0.8},{"id":"S0023","datetime":"2026-02-26 10:45:00","date":"2026-02-26","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":154.12,"exit":153.78,"pnl":30.0,"pips":0.3},{"id":"S0024","datetime":"2026-03-03 16:45:00","date":"2026-03-03","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":154.21,"exit":153.94,"pnl":-30.0,"pips":-0.3},{"id":"S0025","datetime":"2026-03-04 21:45:00","date":"2026-03-04","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.6,"exit":153.16,"pnl":40.0,"pips":0.4},{"id":"S0026","datetime":"2026-03-05 20:00:00","date":"2026-03-05","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":152.85,"exit":152.66,"pnl":20.0,"pips":0.2},{"id":"S0027","datetime":"2026-03-09 10:00:00","date":"2026-03-09","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":152.22,"exit":151.43,"pnl":80.0,"pips":0.8},{"id":"S0028","datetime":"2026-03-11 19:30:00","date":"2026-03-11","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":151.51,"exit":151.72,"pnl":20.0,"pips":0.2},{"id":"S0029","datetime":"2026-03-13 16:30:00","date":"2026-03-13","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":151.49,"exit":150.86,"pnl":60.0,"pips":0.6},{"id":"S0030","datetime":"2026-03-18 14:00:00","date":"2026-03-18","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.9,"exit":151.15,"pnl":20.0,"pips":0.2},{"id":"S0031","datetime":"2026-03-20 21:00:00","date":"2026-03-20","pair":"USD/JPY","direction":"買","qty":30000.0,"entry":151.48,"exit":150.87,"pnl":-180.0,"pips":-0.6},{"id":"S0032","datetime":"2026-03-26 13:30:00","date":"2026-03-26","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.49,"exit":151.05,"pnl":120.0,"pips":0.6},{"id":"S0033","datetime":"2026-03-31 19:45:00","date":"2026-03-31","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":150.8,"exit":150.99,"pnl":-60.0,"pips":-0.2},{"id":"S0034","datetime":"2026-04-02 17:45:00","date":"2026-04-02","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":151.13,"exit":150.42,"pnl":70.0,"pips":0.7},{"id":"S0035","datetime":"2026-04-06 11:00:00","date":"2026-04-06","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.75,"exit":150.49,"pnl":-30.0,"pips":-0.3},{"id":"S0036","datetime":"2026-04-07 21:45:00","date":"2026-04-07","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.2,"exit":150.43,"pnl":40.0,"pips":0.2},{"id":"S0037","datetime":"2026-04-13 14:45:00","date":"2026-04-13","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.81,"exit":151.51,"pnl":70.0,"pips":0.7},{"id":"S0038","datetime":"2026-04-17 16:30:00","date":"2026-04-17","pair":"USD/JPY","direction":"買","qty":30000.0,"entry":151.88,"exit":151.56,"pnl":-90.0,"pips":-0.3},{"id":"S0039","datetime":"2026-04-20 10:30:00","date":"2026-04-20","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":151.08,"exit":151.48,"pnl":40.0,"pips":0.4},{"id":"S0040","datetime":"2026-04-21 11:30:00","date":"2026-04-21","pair":"USD/JPY","direction":"売","qty":20000.0,"entry":151.92,"exit":151.04,"pnl":180.0,"pips":0.9},{"id":"S0041","datetime":"2026-04-22 17:00:00","date":"2026-04-22","pair":"USD/JPY","direction":"売","qty":20000.0,"entry":151.27,"exit":150.67,"pnl":120.0,"pips":0.6},{"id":"S0042","datetime":"2026-04-23 21:15:00","date":"2026-04-23","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.21,"exit":150.75,"pnl":100.0,"pips":0.5},{"id":"S0043","datetime":"2026-04-24 13:30:00","date":"2026-04-24","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.87,"exit":150.63,"pnl":-40.0,"pips":-0.2},{"id":"S0044","datetime":"2026-04-28 20:15:00","date":"2026-04-28","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":150.32,"exit":150.75,"pnl":-40.0,"pips":-0.4},{"id":"S0045","datetime":"2026-04-30 19:30:00","date":"2026-04-30","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.54,"exit":151.12,"pnl":120.0,"pips":0.6},{"id":"S0046","datetime":"2026-05-01 20:15:00","date":"2026-05-01","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":151.13,"exit":152.0,"pnl":-90.0,"pips":-0.9},{"id":"S0047","datetime":"2026-05-05 12:15:00","date":"2026-05-05","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":152.32,"exit":152.97,"pnl":-70.0,"pips":-0.7},{"id":"S0048","datetime":"2026-05-06 16:45:00","date":"2026-05-06","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":153.45,"exit":152.72,"pnl":-70.0,"pips":-0.7},{"id":"S0049","datetime":"2026-05-12 21:00:00","date":"2026-05-12","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":152.37,"exit":153.19,"pnl":-80.0,"pips":-0.8},{"id":"S0050","datetime":"2026-05-14 11:45:00","date":"2026-05-14","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.25,"exit":153.49,"pnl":-20.0,"pips":-0.2},{"id":"S0051","datetime":"2026-05-26 12:30:00","date":"2026-05-26","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":153.73,"exit":153.39,"pnl":30.0,"pips":0.3},{"id":"S0052","datetime":"2026-05-28 14:30:00","date":"2026-05-28","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":153.33,"exit":153.0,"pnl":-60.0,"pips":-0.3},{"id":"S0053","datetime":"2026-06-01 15:45:00","date":"2026-06-01","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":152.88,"exit":153.19,"pnl":30.0,"pips":0.3},{"id":"S0054","datetime":"2026-06-02 21:00:00","date":"2026-06-02","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":152.75,"exit":153.19,"pnl":-120.0,"pips":-0.4},{"id":"S0055","datetime":"2026-06-05 15:15:00","date":"2026-06-05","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":152.99,"exit":153.81,"pnl":160.0,"pips":0.8},{"id":"S0056","datetime":"2026-06-08 21:45:00","date":"2026-06-08","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":153.8,"exit":153.15,"pnl":210.0,"pips":0.7},{"id":"S0057","datetime":"2026-06-15 11:00:00","date":"2026-06-15","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":152.73,"exit":151.93,"pnl":80.0,"pips":0.8},{"id":"S0058","datetime":"2026-06-16 13:45:00","date":"2026-06-16","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":151.88,"exit":151.07,"pnl":80.0,"pips":0.8},{"id":"S0059","datetime":"2026-06-17 14:15:00","date":"2026-06-17","pair":"USD/JPY","direction":"買","qty":30000.0,"entry":150.59,"exit":149.69,"pnl":-270.0,"pips":-0.9},{"id":"S0060","datetime":"2026-06-25 12:45:00","date":"2026-06-25","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":149.43,"exit":149.67,"pnl":20.0,"pips":0.2},{"id":"S0061","datetime":"2026-06-30 13:45:00","date":"2026-06-30","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.13,"exit":150.3,"pnl":20.0,"pips":0.2},{"id":"S0062","datetime":"2026-07-01 20:30:00","date":"2026-07-01","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.39,"exit":150.06,"pnl":-30.0,"pips":-0.3},{"id":"S0063","datetime":"2026-07-06 19:30:00","date":"2026-07-06","pair":"USD/JPY","direction":"買","qty":20000.0,"entry":150.09,"exit":149.89,"pnl":-40.0,"pips":-0.2},{"id":"S0064","datetime":"2026-07-07 16:15:00","date":"2026-07-07","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":149.5,"exit":150.13,"pnl":-180.0,"pips":-0.6},{"id":"S0065","datetime":"2026-07-08 14:15:00","date":"2026-07-08","pair":"USD/JPY","direction":"売","qty":30000.0,"entry":150.09,"exit":150.68,"pnl":-180.0,"pips":-0.6},{"id":"S0066","datetime":"2026-07-10 14:00:00","date":"2026-07-10","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":150.93,"exit":151.58,"pnl":-70.0,"pips":-0.7},{"id":"S0067","datetime":"2026-07-13 13:30:00","date":"2026-07-13","pair":"USD/JPY","direction":"売","qty":10000.0,"entry":151.57,"exit":151.23,"pnl":30.0,"pips":0.3},{"id":"S0068","datetime":"2026-07-15 12:45:00","date":"2026-07-15","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":150.97,"exit":151.54,"pnl":60.0,"pips":0.6},{"id":"S0069","datetime":"2026-07-17 19:30:00","date":"2026-07-17","pair":"USD/JPY","direction":"買","qty":10000.0,"entry":151.33,"exit":151.66,"pnl":30.0,"pips":0.3}],"stats":{"trade_count":69,"win_count":40,"loss_count":29,"breakeven_count":0,"win_rate":58.0,"total_pnl":520.0,"avg_win":73.0,"avg_loss":-82.76,"profit_factor":1.22,"max_drawdown":730.0},"equity_curve":[{"datetime":"2026-01-06 17:00:00","date":"2026-01-06","cum_pnl":-70.0},{"datetime":"2026-01-08 20:45:00","date":"2026-01-08","cum_pnl":-130.0},{"datetime":"2026-01-09 13:15:00","date":"2026-01-09","cum_pnl":-80.0},{"datetime":"2026-01-12 18:30:00","date":"2026-01-12","cum_pnl":0.0},{"datetime":"2026-01-15 14:15:00","date":"2026-01-15","cum_pnl":-60.0},{"datetime":"2026-01-19 15:30:00","date":"2026-01-19","cum_pnl":-220.0},{"datetime":"2026-01-20 19:00:00","date":"2026-01-20","cum_pnl":-190.0},{"datetime":"2026-01-22 20:15:00","date":"2026-01-22","cum_pnl":-110.0},{"datetime":"2026-01-28 18:30:00","date":"2026-01-28","cum_pnl":50.0},{"datetime":"2026-01-29 11:15:00","date":"2026-01-29","cum_pnl":-40.0},{"datetime":"2026-02-02 16:00:00","date":"2026-02-02","cum_pnl":-100.0},{"datetime":"2026-02-05 16:30:00","date":"2026-02-05","cum_pnl":80.0},{"datetime":"2026-02-10 11:45:00","date":"2026-02-10","cum_pnl":160.0},{"datetime":"2026-02-11 19:15:00","date":"2026-02-11","cum_pnl":220.0},{"datetime":"2026-02-12 14:30:00","date":"2026-02-12","cum_pnl":240.0},{"datetime":"2026-02-13 21:15:00","date":"2026-02-13","cum_pnl":260.0},{"datetime":"2026-02-16 12:15:00","date":"2026-02-16","cum_pnl":210.0},{"datetime":"2026-02-18 10:30:00","date":"2026-02-18","cum_pnl":300.0},{"datetime":"2026-02-19 10:00:00","date":"2026-02-19","cum_pnl":280.0},{"datetime":"2026-02-23 18:45:00","date":"2026-02-23","cum_pnl":320.0},{"datetime":"2026-02-24 15:45:00","date":"2026-02-24","cum_pnl":470.0},{"datetime":"2026-02-25 10:15:00","date":"2026-02-25","cum_pnl":390.0},{"datetime":"2026-02-26 10:45:00","date":"2026-02-26","cum_pnl":420.0},{"datetime":"2026-03-03 16:45:00","date":"2026-03-03","cum_pnl":390.0},{"datetime":"2026-03-04 21:45:00","date":"2026-03-04","cum_pnl":430.0},{"datetime":"2026-03-05 20:00:00","date":"2026-03-05","cum_pnl":450.0},{"datetime":"2026-03-09 10:00:00","date":"2026-03-09","cum_pnl":530.0},{"datetime":"2026-03-11 19:30:00","date":"2026-03-11","cum_pnl":550.0},{"datetime":"2026-03-13 16:30:00","date":"2026-03-13","cum_pnl":610.0},{"datetime":"2026-03-18 14:00:00","date":"2026-03-18","cum_pnl":630.0},{"datetime":"2026-03-20 21:00:00","date":"2026-03-20","cum_pnl":450.0},{"datetime":"2026-03-26 13:30:00","date":"2026-03-26","cum_pnl":570.0},{"datetime":"2026-03-31 19:45:00","date":"2026-03-31","cum_pnl":510.0},{"datetime":"2026-04-02 17:45:00","date":"2026-04-02","cum_pnl":580.0},{"datetime":"2026-04-06 11:00:00","date":"2026-04-06","cum_pnl":550.0},{"datetime":"2026-04-07 21:45:00","date":"2026-04-07","cum_pnl":590.0},{"datetime":"2026-04-13 14:45:00","date":"2026-04-13","cum_pnl":660.0},{"datetime":"2026-04-17 16:30:00","date":"2026-04-17","cum_pnl":570.0},{"datetime":"2026-04-20 10:30:00","date":"2026-04-20","cum_pnl":610.0},{"datetime":"2026-04-21 11:30:00","date":"2026-04-21","cum_pnl":790.0},{"datetime":"2026-04-22 17:00:00","date":"2026-04-22","cum_pnl":910.0},{"datetime":"2026-04-23 21:15:00","date":"2026-04-23","cum_pnl":1010.0},{"datetime":"2026-04-24 13:30:00","date":"2026-04-24","cum_pnl":970.0},{"datetime":"2026-04-28 20:15:00","date":"2026-04-28","cum_pnl":930.0},{"datetime":"2026-04-30 19:30:00","date":"2026-04-30","cum_pnl":1050.0},{"datetime":"2026-05-01 20:15:00","date":"2026-05-01","cum_pnl":960.0},{"datetime":"2026-05-05 12:15:00","date":"2026-05-05","cum_pnl":890.0},{"datetime":"2026-05-06 16:45:00","date":"2026-05-06","cum_pnl":820.0},{"datetime":"2026-05-12 21:00:00","date":"2026-05-12","cum_pnl":740.0},{"datetime":"2026-05-14 11:45:00","date":"2026-05-14","cum_pnl":720.0},{"datetime":"2026-05-26 12:30:00","date":"2026-05-26","cum_pnl":750.0},{"datetime":"2026-05-28 14:30:00","date":"2026-05-28","cum_pnl":690.0},{"datetime":"2026-06-01 15:45:00","date":"2026-06-01","cum_pnl":720.0},{"datetime":"2026-06-02 21:00:00","date":"2026-06-02","cum_pnl":600.0},{"datetime":"2026-06-05 15:15:00","date":"2026-06-05","cum_pnl":760.0},{"datetime":"2026-06-08 21:45:00","date":"2026-06-08","cum_pnl":970.0},{"datetime":"2026-06-15 11:00:00","date":"2026-06-15","cum_pnl":1050.0},{"datetime":"2026-06-16 13:45:00","date":"2026-06-16","cum_pnl":1130.0},{"datetime":"2026-06-17 14:15:00","date":"2026-06-17","cum_pnl":860.0},{"datetime":"2026-06-25 12:45:00","date":"2026-06-25","cum_pnl":880.0},{"datetime":"2026-06-30 13:45:00","date":"2026-06-30","cum_pnl":900.0},{"datetime":"2026-07-01 20:30:00","date":"2026-07-01","cum_pnl":870.0},{"datetime":"2026-07-06 19:30:00","date":"2026-07-06","cum_pnl":830.0},{"datetime":"2026-07-07 16:15:00","date":"2026-07-07","cum_pnl":650.0},{"datetime":"2026-07-08 14:15:00","date":"2026-07-08","cum_pnl":470.0},{"datetime":"2026-07-10 14:00:00","date":"2026-07-10","cum_pnl":400.0},{"datetime":"2026-07-13 13:30:00","date":"2026-07-13","cum_pnl":430.0},{"datetime":"2026-07-15 12:45:00","date":"2026-07-15","cum_pnl":490.0},{"datetime":"2026-07-17 19:30:00","date":"2026-07-17","cum_pnl":520.0}],"monthly":[{"month":"2026-01","pnl":-40.0,"trades":10,"wins":5,"win_rate":50.0},{"month":"2026-02","pnl":460.0,"trades":13,"wins":9,"win_rate":69.2},{"month":"2026-03","pnl":90.0,"trades":10,"wins":7,"win_rate":70.0},{"month":"2026-04","pnl":540.0,"trades":12,"wins":8,"win_rate":66.7},{"month":"2026-05","pnl":-360.0,"trades":7,"wins":1,"win_rate":14.3},{"month":"2026-06","pnl":210.0,"trades":9,"wins":7,"win_rate":77.8},{"month":"2026-07","pnl":-380.0,"trades":8,"wins":3,"win_rate":37.5}]};
+const stats = DATA.stats;
+const equity = DATA.equity_curve;
+const monthly = DATA.monthly;
+const trades = DATA.trades;
+
+function fmtYen(v) { return (v >= 0 ? '+' : '') + Math.round(v).toLocaleString('ja-JP') + '円'; }
+function fmtPips(v) { return (v >= 0 ? '+' : '') + v.toFixed(1); }
+
+// --- stat cards ---
+const cards = [
+  { label: '総取引数', value: stats.trade_count + '件' },
+  { label: '勝率', value: stats.win_rate + '%', cls: stats.win_rate >= 50 ? 'good' : 'bad' },
+  { label: '総損益', value: fmtYen(stats.total_pnl), cls: stats.total_pnl >= 0 ? 'good' : 'bad' },
+  { label: 'プロフィットファクター', value: stats.profit_factor === null ? '∞' : stats.profit_factor.toFixed(2), cls: (stats.profit_factor === null || stats.profit_factor >= 1) ? 'good' : 'bad' },
+  { label: '平均利益', value: fmtYen(stats.avg_win), cls: 'good' },
+  { label: '平均損失', value: fmtYen(stats.avg_loss), cls: 'bad' },
+  { label: '最大ドローダウン', value: '-' + Math.round(stats.max_drawdown).toLocaleString('ja-JP') + '円', cls: 'bad' },
+];
+const statGrid = document.getElementById('statGrid');
+cards.forEach(c => {
+  const div = document.createElement('div');
+  div.className = 'stat-card';
+  div.innerHTML = `<div class="label">${c.label}</div><div class="value ${c.cls || ''}">${c.value}</div>`;
+  statGrid.appendChild(div);
+});
+
+// --- equity curve ---
+const svgNS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('equityChart');
+const tooltip = document.getElementById('equityTooltip');
+const PAD = { top: 16, right: 20, bottom: 28, left: 64 };
+const W = 1000, H = 320;
+const plotW = W - PAD.left - PAD.right;
+const plotH = H - PAD.top - PAD.bottom;
+
+(function renderEquity() {
+  const n = equity.length;
+  if (!n) return;
+  const xAt = i => PAD.left + (n === 1 ? plotW / 2 : (plotW * i) / (n - 1));
+  let lo = Math.min(0, ...equity.map(e => e.cum_pnl));
+  let hi = Math.max(0, ...equity.map(e => e.cum_pnl));
+  const span = (hi - lo) || 1;
+  lo -= span * 0.08; hi += span * 0.08;
+  const yAt = v => PAD.top + plotH - ((v - lo) / (hi - lo)) * plotH;
+
+  const yTicks = 5;
+  for (let i = 0; i <= yTicks; i++) {
+    const v = lo + ((hi - lo) * i) / yTicks;
+    const y = yAt(v);
+    const gl = document.createElementNS(svgNS, 'line');
+    gl.setAttribute('x1', PAD.left); gl.setAttribute('x2', W - PAD.right);
+    gl.setAttribute('y1', y); gl.setAttribute('y2', y);
+    gl.setAttribute('class', 'grid-line');
+    svg.appendChild(gl);
+    const lbl = document.createElementNS(svgNS, 'text');
+    lbl.setAttribute('x', PAD.left - 8); lbl.setAttribute('y', y + 3);
+    lbl.setAttribute('text-anchor', 'end'); lbl.setAttribute('class', 'axis-label');
+    lbl.textContent = Math.round(v).toLocaleString('ja-JP');
+    svg.appendChild(lbl);
+  }
+
+  if (lo < 0 && hi > 0) {
+    const zy = yAt(0);
+    const zl = document.createElementNS(svgNS, 'line');
+    zl.setAttribute('x1', PAD.left); zl.setAttribute('x2', W - PAD.right);
+    zl.setAttribute('y1', zy); zl.setAttribute('y2', zy);
+    zl.setAttribute('class', 'zero-line');
+    svg.appendChild(zl);
+  }
+
+  let lastMonth = '';
+  equity.forEach((e, i) => {
+    const month = e.date.slice(0, 7);
+    if (month !== lastMonth) {
+      lastMonth = month;
+      const x = xAt(i);
+      const lbl = document.createElementNS(svgNS, 'text');
+      lbl.setAttribute('x', x); lbl.setAttribute('y', H - PAD.bottom + 18);
+      lbl.setAttribute('text-anchor', 'start'); lbl.setAttribute('class', 'axis-label');
+      lbl.textContent = month;
+      svg.appendChild(lbl);
+      const tick = document.createElementNS(svgNS, 'line');
+      tick.setAttribute('x1', x); tick.setAttribute('x2', x);
+      tick.setAttribute('y1', H - PAD.bottom); tick.setAttribute('y2', H - PAD.bottom + 4);
+      tick.setAttribute('class', 'axis-line');
+      svg.appendChild(tick);
+    }
+  });
+  const baseAxis = document.createElementNS(svgNS, 'line');
+  baseAxis.setAttribute('x1', PAD.left); baseAxis.setAttribute('x2', W - PAD.right);
+  baseAxis.setAttribute('y1', H - PAD.bottom); baseAxis.setAttribute('y2', H - PAD.bottom);
+  baseAxis.setAttribute('class', 'axis-line');
+  svg.appendChild(baseAxis);
+
+  const linePts = equity.map((e, i) => `${xAt(i)},${yAt(e.cum_pnl)}`).join(' ');
+  const areaPts = `${PAD.left},${yAt(0)} ${linePts} ${xAt(n-1)},${yAt(0)}`;
+  const area = document.createElementNS(svgNS, 'polygon');
+  area.setAttribute('points', areaPts);
+  area.setAttribute('class', 'equity-area');
+  svg.appendChild(area);
+
+  const line = document.createElementNS(svgNS, 'polyline');
+  line.setAttribute('points', linePts);
+  line.setAttribute('class', 'equity-line');
+  svg.appendChild(line);
+
+  const overlay = document.createElementNS(svgNS, 'rect');
+  overlay.setAttribute('x', PAD.left); overlay.setAttribute('y', PAD.top);
+  overlay.setAttribute('width', plotW); overlay.setAttribute('height', plotH);
+  overlay.setAttribute('fill', 'transparent');
+  const crosshair = document.createElementNS(svgNS, 'line');
+  crosshair.setAttribute('y1', PAD.top); crosshair.setAttribute('y2', H - PAD.bottom);
+  crosshair.setAttribute('class', 'crosshair');
+  crosshair.style.display = 'none';
+  svg.appendChild(crosshair);
+  svg.appendChild(overlay);
+
+  overlay.addEventListener('mousemove', (ev) => {
+    const rect = svg.getBoundingClientRect();
+    const scale = W / rect.width;
+    const mx = (ev.clientX - rect.left) * scale;
+    let i = Math.round(((mx - PAD.left) / plotW) * (n - 1));
+    i = Math.max(0, Math.min(n - 1, i));
+    const x = xAt(i);
+    crosshair.setAttribute('x1', x); crosshair.setAttribute('x2', x);
+    crosshair.style.display = '';
+    const e = equity[i];
+    tooltip.innerHTML = `<div>${e.datetime}</div><div style="font-weight:600">${fmtYen(e.cum_pnl)}</div>`;
+    tooltip.style.display = 'block';
+    const wrapRect = overlay.ownerSVGElement.parentElement.getBoundingClientRect();
+    let left = ev.clientX - wrapRect.left + 14;
+    let top = ev.clientY - wrapRect.top + 14;
+    if (left + 160 > wrapRect.width) left = ev.clientX - wrapRect.left - 174;
+    tooltip.style.left = left + 'px';
+    tooltip.style.top = top + 'px';
+  });
+  overlay.addEventListener('mouseleave', () => {
+    tooltip.style.display = 'none';
+    crosshair.style.display = 'none';
+  });
+})();
+
+// --- monthly heatmap ---
+const maxAbsPnl = Math.max(1, ...monthly.map(m => Math.abs(m.pnl)));
+const heatmapGrid = document.getElementById('heatmapGrid');
+monthly.forEach(m => {
+  const intensity = Math.min(1, Math.abs(m.pnl) / maxAbsPnl);
+  const good = m.pnl >= 0;
+  const bg = good
+    ? `color-mix(in srgb, var(--status-good) ${Math.round(10 + intensity * 25)}%, var(--surface-1))`
+    : `color-mix(in srgb, var(--status-critical) ${Math.round(10 + intensity * 25)}%, var(--surface-1))`;
+  const div = document.createElement('div');
+  div.className = 'heat-cell';
+  div.style.background = bg;
+  div.innerHTML = `<div class="m-label">${m.month}</div>
+    <div class="m-pnl ${good ? 'pnl-good' : 'pnl-bad'}">${fmtYen(m.pnl)}</div>
+    <div class="m-sub">${m.trades}件／勝率${m.win_rate}%</div>`;
+  heatmapGrid.appendChild(div);
+});
+
+// --- trade table ---
+const tbody = document.getElementById('tradeTableBody');
+tbody.innerHTML = trades.slice().reverse().map(t => {
+  const cls = t.pnl >= 0 ? 'pnl-good' : 'pnl-bad';
+  return `<tr><td>${t.datetime}</td><td>${t.pair}</td><td>${t.direction}</td><td>${t.qty.toLocaleString('ja-JP')}</td>
+    <td>${t.entry}</td><td>${t.exit}</td>
+    <td class="${cls}">${fmtYen(t.pnl)}</td><td class="${cls}">${fmtPips(t.pips)}</td></tr>`;
+}).join('');
+
+const toggleBtn = document.getElementById('toggleTable');
+const tableScroll = document.getElementById('tableScroll');
+let tableShown = false;
+toggleBtn.addEventListener('click', () => {
+  tableShown = !tableShown;
+  tableScroll.style.display = tableShown ? 'block' : 'none';
+  toggleBtn.textContent = tableShown ? 'テーブルを隠す' : 'テーブルを表示';
+});
+</script>
+</body>
+</html>
